@@ -216,7 +216,7 @@ base image ever conflicts with a layered dependency, remove the package with
 
 2. **Download** the `.tar.gz` package:
    ```bash
-   wget https://github.com/rejeb/thermalright-lcd-control/releases/download/2.1.1/thermalright-lcd-control-2.1.1.tar.gz -P /tmp/
+   wget https://github.com/rejeb/linux-thermalright-lcd-controlreleases/download/2.1.1/thermalright-lcd-control-2.1.1.tar.gz -P /tmp/
    ```
 
 3. **Untar** the archive file:

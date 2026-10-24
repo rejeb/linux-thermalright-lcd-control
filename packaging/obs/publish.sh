@@ -2,9 +2,11 @@
 # Upload the single source artifact + packaging metadata to OBS.
 # OBS then builds every distro package as a pure repack.
 #
-# There is deliberately no _service file: the version is injected into the spec
-# and the Debian changelog here, from pyproject.toml, so the two can never drift
-# from the tarball actually being uploaded.
+# There is deliberately no _service file: packaging/sync-version.sh derives the
+# version in the spec, the .dsc and the Debian changelog from pyproject.toml, so
+# they can never drift from the tarball actually being uploaded. It is run here
+# rather than assumed, because the metadata is also uploaded by hand through the
+# OBS web UI and both routes must send the same bytes.
 #
 # Requires: osc, and ~/.config/osc/oscrc (or OBS_USERNAME/OBS_PASSWORD).
 # Usage: packaging/obs/publish.sh home:<user>:thermalright-lcd-control
@@ -15,6 +17,10 @@ PKGNAME="thermalright-lcd-control"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 command -v osc >/dev/null || { echo "ERROR: osc not found"; exit 1; }
+
+# Bring packaging/obs/ up to the pyproject version before anything is copied, so
+# this route and a manual web-UI upload send byte-identical metadata.
+"$REPO_ROOT/packaging/sync-version.sh"
 
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$REPO_ROOT/pyproject.toml','rb'))['project']['version'])")
 TARBALL="$REPO_ROOT/releases/$PKGNAME-$VERSION.tar.gz"
@@ -41,22 +47,16 @@ cp "$REPO_ROOT/packaging/obs/$PKGNAME.spec" .
 cp "$REPO_ROOT/packaging/obs/$PKGNAME.dsc" .
 cp "$REPO_ROOT/packaging/obs/_constraints" .
 
-# Keep the packaging metadata's version in lockstep with pyproject.toml.
-sed -i "s|^Version:.*|Version:        $VERSION|" "$PKGNAME.spec"
-sed -i -e "s|^Version:.*|Version: $VERSION-1|" \
-       -e "s|^Debtransform-Tar:.*|Debtransform-Tar: $PKGNAME-$VERSION.tar.gz|" \
-       -e "s|^ 00000000000000000000000000000000 0 .*| 00000000000000000000000000000000 0 $PKGNAME-$VERSION.tar.gz|" \
-       "$PKGNAME.dsc"
-
 # The Debian packaging is already stored flattened as debian.<file>, which is
-# exactly the layout OBS expects, so these copy across verbatim.
+# exactly the layout OBS expects, so these copy across verbatim. sync-version.sh
+# has already set the version in the spec, the dsc and the changelog's top entry
+# — nothing is rewritten here, which is what keeps the changelog's history.
 cp "$REPO_ROOT"/packaging/obs/debian.* .
 
-# Rewrite the changelog's version+date so dpkg builds the right version.
-if [ -f debian.changelog ]; then
-    printf '%s (%s-1) unstable; urgency=medium\n\n  * Release %s.\n\n -- REJEB BEN REJEB <benrejebrejeb@gmail.com>  %s\n' \
-        "$PKGNAME" "$VERSION" "$VERSION" "$(date -R)" > debian.changelog
-fi
+# The deb version comes from this line alone; a mismatch here silently ships the
+# previous version's packages against the new tarball.
+head -n1 debian.changelog | grep -q "^$PKGNAME ($VERSION-" \
+    || { echo "ERROR: debian.changelog top entry is not $VERSION — run packaging/sync-version.sh"; exit 1; }
 
 osc addremove
 osc commit -m "Release $VERSION"

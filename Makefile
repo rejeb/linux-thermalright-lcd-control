@@ -6,7 +6,7 @@ PACKAGE := thermalright-lcd-control
 VERSION := $(shell python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
 DIST_DIR := releases
 
-.PHONY: clean clean-cache build-venv build-tarball test-packaging test-packaging-all build-all
+.PHONY: clean clean-cache build-venv build-tarball sync-version test-packaging test-packaging-all build-all
 
 # Builds the vendored venv inside a pinned debian:bookworm container
 # (glibc 2.36 floor). ~20s warm; the first run bakes the builder image and
@@ -14,8 +14,14 @@ DIST_DIR := releases
 build-venv:
 	./packaging/build-venv.sh
 
+# Rewrites packaging/obs/ (spec, dsc, debian.changelog) to the pyproject version
+# and records the commits since the last release. Runs before the tarball so a
+# manual upload through the OBS web UI never ships stale metadata.
+sync-version:
+	./packaging/sync-version.sh
+
 # Assembles the single artifact used by BOTH GitHub Releases and OBS. ~13s.
-build-tarball:
+build-tarball: sync-version
 	./packaging/build-tarball.sh
 
 # Routine check. Requires a built tarball. The equivalence test is the one thing

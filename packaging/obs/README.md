@@ -52,9 +52,30 @@ make build-all                                    # venv + tarball + tests
 packaging/obs/publish.sh home:<user>:thermalright-lcd-control
 ```
 
-`publish.sh` injects the version from `pyproject.toml` into both the RPM spec and
-the Debian changelog, so neither can drift from the tarball being uploaded. There
-is intentionally no `_service` file.
+`make build-tarball` (and `build-all`) runs `packaging/sync-version.sh` first,
+which rewrites `thermalright-lcd-control.spec`, `thermalright-lcd-control.dsc`
+and `debian.changelog` **in this directory** from `pyproject.toml`, prepending a
+changelog entry built from the commits since the last release tag. `publish.sh`
+runs it too and then uploads those files verbatim. There is intentionally no
+`_service` file.
+
+That matters because these files are also uploaded **by hand through the OBS web
+UI**. The deb version comes from the changelog's top entry alone — not from the
+tarball's name — so a stale changelog silently rebuilds the previous version and
+`apt upgrade` finds nothing to do. Keeping the in-repo files correct makes the
+manual route identical to the scripted one.
+
+Older changelog entries accumulate rather than being overwritten, and re-running
+for a version that is already at the top replaces that entry, so the script is
+safe to run repeatedly while commits land before a release.
+
+### Uploading through the web UI
+
+Upload the new tarball, update the four metadata files, and delete the old
+tarball **in a single save**. OBS rebuilds on every source change: deleting the
+old tarball on its own leaves the package with no `Source0`, the build fails, and
+the previously published binaries are unpublished — which is how a release
+disappears from the repo.
 
 ## Why builds work on OBS despite no network
 

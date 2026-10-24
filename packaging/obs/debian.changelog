@@ -1,3 +1,11 @@
+thermalright-lcd-control (2.1.1-1) unstable; urgency=medium
+
+  * Update readme
+  * Fix install with tar gz
+  * Add packaging .deb and .rpm
+
+ -- REJEB BEN REJEB <benrejebrejeb@gmail.com>  Sat, 08 Aug 2026 22:53:31 +0200
+
 thermalright-lcd-control (2.1.0-1) unstable; urgency=medium
 
   * Initial Debian packaging with vendored runtime.

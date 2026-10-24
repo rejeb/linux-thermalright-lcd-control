@@ -36,7 +36,7 @@
 %global _unpackaged_files_terminate_build 0
 
 Name:           %{appname}
-Version:        2.1.0
+Version:        2.1.1
 Release:        1%{?dist}
 Summary:        Thermalright LCD Control
 License:        Apache-2.0
@@ -162,5 +162,10 @@ fi
 %{appdir}/resources
 
 %changelog
+* Sat Aug 08 2026 REJEB BEN REJEB <benrejebrejeb@gmail.com> - 2.1.1-1
+- Update readme
+- Fix install with tar gz
+- Add packaging .deb and .rpm
+
 * Sun Jul 26 2026 REJEB BEN REJEB <benrejebrejeb@gmail.com> - 2.1.0-1
 - Initial RPM packaging with vendored runtime.
