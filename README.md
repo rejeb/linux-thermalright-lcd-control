@@ -266,6 +266,10 @@ header and encoding from the GUI without touching any code.
 
 ### Autostart and system tray
 
+Only a single instance runs per user session. Launching the application while an instance is already active in the system tray raises the existing window instead of opening a competing connection to the display. (If both `/etc/xdg/autostart/thermalright-lcd-control.desktop` and `~/.config/autostart/thermalright-lcd-control.desktop` exist, the second launch exits immediately without touching USB devices.)
+
+#### Details
+
 The application starts automatically with your session (minimized to the system tray) and keeps driving the display in
 the background. Closing the window minimizes to the tray instead of quitting; use the tray menu to reopen the window,
 open the logs or quit the application.
