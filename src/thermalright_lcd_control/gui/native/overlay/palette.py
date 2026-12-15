@@ -62,14 +62,17 @@ _TILES = [
 
 class _Tile(QFrame):
     def __init__(self, palette: WidgetPalette, wtype: str, key: str | None,
-                 name: str, sub: str, sample: str):
+                 name: str, sub: str, sample: str, custom: bool = False):
         super().__init__()
         self.setObjectName("card")
         self.setCursor(Qt.OpenHandCursor)
         self._palette = palette
         self._wtype = wtype
         self._key = key
+        self._custom = custom
         self._press: QPoint | None = None
+        if custom:
+            self.setToolTip("Drag onto screen, or double-click to edit / delete")
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
@@ -113,6 +116,12 @@ class _Tile(QFrame):
         self._press = None
         super().mouseReleaseEvent(e)
 
+    def mouseDoubleClickEvent(self, e):
+        if self._custom and self._key and e.button() == Qt.LeftButton:
+            self._palette.edit_custom_sensor(self._key)
+            return
+        super().mouseDoubleClickEvent(e)
+
 
 class WidgetPalette(QWidget):
     """Liste scrollable des tuiles + pied d'aide (onglet « Overlay widgets »)."""
@@ -135,23 +144,68 @@ class WidgetPalette(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
-        lay = QVBoxLayout(inner)
-        lay.setContentsMargins(0, 6, 0, 6)
-        lay.setSpacing(8)
-        for wtype, key, name, sub, sample in _TILES:
-            if wtype == "_grp":
-                grp = QLabel(name)
-                grp.setObjectName("accentText")
-                lay.addWidget(grp)
-                continue
-            lay.addWidget(_Tile(self, wtype, key, name, sub, sample))
-        lay.addStretch(1)
+        self._lay = QVBoxLayout(inner)
+        self._lay.setContentsMargins(0, 6, 0, 6)
+        self._lay.setSpacing(8)
         scroll.setWidget(inner)
         scroll.viewport().setAutoFillBackground(False)
         inner.setAutoFillBackground(False)
         root.addWidget(scroll, 1)
 
+        from PySide6.QtWidgets import QPushButton
+        import_btn = QPushButton("+ Import hwmon Sensor…")
+        import_btn.clicked.connect(self._open_importer)
+        root.addWidget(import_btn)
+
         foot = QLabel("Drop a widget on the screen, drag to position. Select to edit.")
         foot.setObjectName("faintText")
         foot.setWordWrap(True)
         root.addWidget(foot)
+
+        self._rebuild_tiles()
+
+    def _rebuild_tiles(self) -> None:
+        from thermalright_lcd_control.device_controller.metrics.custom import load_custom_metrics
+        from thermalright_lcd_control.gui.native.overlay import model
+
+        while self._lay.count():
+            item = self._lay.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        custom_specs = load_custom_metrics()
+        tiles: list[tuple[str, str | None, str, str | None, str | None, bool]] = [
+            (*item, False) for item in _TILES
+        ]
+        groups: dict[str, list[tuple[str, str | None, str, str | None, str | None, bool]]] = {}
+        for key, spec in custom_specs.items():
+            unit = spec["unit"]
+            sample = f"{spec['sample']}{unit}"
+            groups.setdefault(spec["group"], []).append(
+                ("metric", key, spec["name"], f"Custom ({unit or 'val'})", sample, True)
+            )
+        for group_name, items in groups.items():
+            tiles.append(("_grp", None, group_name, None, None, False))
+            tiles.extend(items)
+
+        for wtype, key, name, sub, sample, is_custom in tiles:
+            if wtype == "_grp":
+                header = QLabel(name)
+                header.setObjectName("accentText")
+                self._lay.addWidget(header)
+                continue
+            self._lay.addWidget(_Tile(self, wtype, key, name, sub or "", sample or "", custom=is_custom))
+        self._lay.addStretch(1)
+        model.sync_custom_metrics()
+
+    def edit_custom_sensor(self, key: str) -> None:
+        from thermalright_lcd_control.gui.native.overlay.hwmon_importer import HwmonImporterDialog
+        dlg = HwmonImporterDialog(self, edit_key=key)
+        if dlg.exec() and dlg.changed:
+            self._rebuild_tiles()
+
+    def _open_importer(self) -> None:
+        from thermalright_lcd_control.gui.native.overlay.hwmon_importer import HwmonImporterDialog
+        dlg = HwmonImporterDialog(self)
+        if dlg.exec() and dlg.changed:
+            self._rebuild_tiles()
