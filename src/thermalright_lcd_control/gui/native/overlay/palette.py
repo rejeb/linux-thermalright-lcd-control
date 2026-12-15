@@ -151,7 +151,7 @@ class WidgetPalette(QWidget):
         inner.setAutoFillBackground(False)
         root.addWidget(scroll, 1)
 
-        foot = QLabel("Drop a widget on the screen, drag to position. Select to edit.")
+        foot = QLabel("Drop a widget on the screen, drag or use Arrow keys (Shift: 10 px) to nudge. Select to edit.")
         foot.setObjectName("faintText")
         foot.setWordWrap(True)
         root.addWidget(foot)
