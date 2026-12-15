@@ -28,6 +28,7 @@ class OverlayEditor(QObject):
     open_config_requested = Signal(object)  # widget → l'inspecteur s'ouvre
     open_group_requested = Signal()         # 2+ widgets sélectionnés
     config_closed = Signal()                # sélection vidée → fermer l'inspecteur
+    selection_moved = Signal()              # position modifiée (drag / flèches / align)
 
     def __init__(self, backend, view: PreviewView, parent=None):
         super().__init__(parent)
@@ -261,6 +262,83 @@ class OverlayEditor(QObject):
                 continue
             self.backend.update_widget(json.dumps(
                 {"id": wid, "fx": w.get("fx"), "fy": w.get("fy")}))
+        self.selection_moved.emit()
+
+    def align_selected(self, mode: str) -> None:
+        """Align selected widgets ('left', 'hcenter', 'right', 'top', 'vcenter', 'bottom').
+
+        With 1 selected widget (or 1 rigid metric+label pair), aligns against the
+        device screen bounds. With 2+ independent selections, aligns against their
+        combined selection bounding box.
+        """
+        if not self.view.selected:
+            return
+        scene_rect = self.view.scene().sceneRect()
+        sw = scene_rect.width() or 1.0
+        sh = scene_rect.height() or 1.0
+
+        # Build rigid groups (metric + non-floating label move together as one unit)
+        units: list[tuple[set[int], object]] = []
+        visited: set[int] = set()
+        for wid in sorted(self.view.selected):
+            if wid in visited:
+                continue
+            unit_ids = model.effective_move_set(self.widgets, {wid})
+            visited |= unit_ids
+            rect = None
+            for uid in unit_ids:
+                it = self.view.items_by_id.get(uid)
+                if it is not None:
+                    r = it.text_scene_rect()
+                    rect = r if rect is None else rect.united(r)
+            if rect is not None:
+                units.append((unit_ids, rect))
+
+        if not units:
+            return
+
+        if len(units) == 1:
+            target = scene_rect
+        else:
+            target = units[0][1]
+            for _, r in units[1:]:
+                target = target.united(r)
+
+        moved_ids: list[int] = []
+        for unit_ids, r in units:
+            dx = 0.0
+            dy = 0.0
+            if mode == "left":
+                dx = target.left() - r.left()
+            elif mode == "hcenter":
+                dx = target.center().x() - r.center().x()
+            elif mode == "right":
+                dx = target.right() - r.right()
+            elif mode == "top":
+                dy = target.top() - r.top()
+            elif mode == "vcenter":
+                dy = target.center().y() - r.center().y()
+            elif mode == "bottom":
+                dy = target.bottom() - r.bottom()
+
+            if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+                continue
+            dfx = dx / sw
+            dfy = dy / sh
+            for uid in unit_ids:
+                w = self.find(uid)
+                if w is None:
+                    continue
+                w["fx"] = w.get("fx", 0.5) + dfx
+                w["fy"] = w.get("fy", 0.5) + dfy
+                it = self.view.items_by_id.get(uid)
+                if it is not None:
+                    it.reposition()
+                moved_ids.append(uid)
+
+        if moved_ids:
+            self.view.viewport().update()
+            self._on_moved(sorted(set(moved_ids)))
 
     def _on_resizing(self, wid: int) -> None:
         w = self.find(wid)
