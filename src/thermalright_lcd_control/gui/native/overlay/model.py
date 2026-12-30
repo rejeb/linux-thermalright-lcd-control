@@ -66,7 +66,18 @@ FONT_MIN, FONT_MAX = 8, 256
 # (_GAP_REF), pour un ancrage cohérent preview/device.
 INK_REF = "ACGgjpq0123456789:%°"
 
-DEFAULT_STYLE = {"font_size": 18, "color": "#FFFFFF", "font_family": None,
+def default_numeric_font() -> str:
+    try:
+        from PySide6.QtGui import QFontDatabase, QGuiApplication
+        if QGuiApplication.instance() is not None and "JetBrains Mono" in QFontDatabase.families():
+            return "JetBrains Mono"
+    except Exception:
+        pass
+    return "Liberation Mono"
+
+NUMERIC_FONT = "Liberation Mono"
+
+DEFAULT_STYLE = {"font_size": 18, "color": "#FFFFFF", "font_family": "DejaVu Sans",
                  "bold": False, "italic": False}
 
 
@@ -197,3 +208,18 @@ def effective_move_set(widgets: list[dict], ids: set) -> set:
             if m:
                 out.add(m["id"])
     return out
+
+
+def sync_custom_metrics() -> None:
+    from thermalright_lcd_control.device_controller.metrics.custom import load_custom_metrics
+    for key, spec in load_custom_metrics().items():
+        METRICS[key] = {
+            "label": spec["label"],
+            "unit": spec["unit"],
+            "prec": spec["prec"],
+            "val": spec["sample"],
+        }
+        METRIC_NAMES[key] = spec["name"]
+
+
+sync_custom_metrics()

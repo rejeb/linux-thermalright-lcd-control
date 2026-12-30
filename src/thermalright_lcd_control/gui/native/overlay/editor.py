@@ -164,14 +164,18 @@ class OverlayEditor(QObject):
     def add_widget(self, wtype: str, key, mode, fx: float, fy: float) -> None:
         w = {**model.DEFAULT_STYLE, "fx": fx, "fy": fy}
         if wtype == "clock":
-            w.update({"type": "clock", "mode": mode or "time"})
+            clock_mode = mode or "time"
+            w.update({"type": "clock", "mode": clock_mode})
+            if clock_mode in ("time", "date"):
+                w["font_family"] = model.default_numeric_font()
         elif wtype in ("text", "label"):
             # Standalone text overlay (label / title) — independent of any metric.
             w.update({"type": "text", "text": "Text"})
         else:
             m = model.METRICS.get(key, {})
             w.update({"type": "metric", "key": key, "label": "",
-                      "unit": m.get("unit", ""), "prec": m.get("prec", 0)})
+                      "unit": m.get("unit", ""), "prec": m.get("prec", 0),
+                      "font_family": model.default_numeric_font()})
         w["id"] = self._backend_add(w)
         self.widgets.append(w)
         self.rebuild()

@@ -197,13 +197,14 @@ class MetricsCollector:
 def _default_provider_factories():
     # Local import: the providers subclass Metrics from this module.
     from thermalright_lcd_control.device_controller.metrics.cpu_metrics import CpuMetrics
+    from thermalright_lcd_control.device_controller.metrics.custom import CustomMetrics
     from thermalright_lcd_control.device_controller.metrics.disk import DiskMetrics
     from thermalright_lcd_control.device_controller.metrics.gpu_metrics import GpuMetrics
     from thermalright_lcd_control.device_controller.metrics.memory import MemoryMetrics
     from thermalright_lcd_control.device_controller.metrics.network import NetworkMetrics
     from thermalright_lcd_control.device_controller.metrics.system import SystemMetrics
     return (CpuMetrics, GpuMetrics, MemoryMetrics, DiskMetrics,
-            NetworkMetrics, SystemMetrics)
+            NetworkMetrics, SystemMetrics, CustomMetrics)
 
 
 _shared: MetricsCollector | None = None

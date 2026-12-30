@@ -145,6 +145,7 @@ def test_gui_catalog_matches_collector_keys():
     chaque clé widget des providers est exposée dans la GUI."""
     pytest.importorskip("PySide6")
     from thermalright_lcd_control.device_controller.metrics.cpu_metrics import CpuMetrics
+    from thermalright_lcd_control.device_controller.metrics.custom import CustomMetrics
     from thermalright_lcd_control.device_controller.metrics.disk import DiskMetrics
     from thermalright_lcd_control.device_controller.metrics.gpu_metrics import GpuMetrics
     from thermalright_lcd_control.device_controller.metrics.memory import MemoryMetrics
@@ -153,7 +154,8 @@ def test_gui_catalog_matches_collector_keys():
     from thermalright_lcd_control.gui.native.overlay import model
     from thermalright_lcd_control.gui.native.overlay.palette import _TILES
 
-    provider_keys: set[str] = set()
+    custom_keys: set[str] = set(CustomMetrics().keys())
+    provider_keys: set[str] = set(custom_keys)
     for cls in (CpuMetrics, GpuMetrics, MemoryMetrics, DiskMetrics,
                 NetworkMetrics, SystemMetrics):
         provider_keys |= cls.keys()
@@ -163,7 +165,7 @@ def test_gui_catalog_matches_collector_keys():
 
     # tout ce que la GUI propose existe côté providers
     assert catalog <= provider_keys
-    assert tiles == catalog
+    assert tiles == catalog - custom_keys
     assert catalog <= set(model.METRIC_NAMES)
     # toutes les clés widget des providers sont dans le catalogue
     # (gpu_vendor/gpu_name sont informatives, pas des widgets)
