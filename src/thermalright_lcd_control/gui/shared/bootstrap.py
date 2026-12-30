@@ -14,8 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from thermalright_lcd_control.common.logging_config import get_gui_logger, get_log_file_path
@@ -40,6 +41,43 @@ def append_led_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
+class SingleInstanceGuard(QObject):
+    """Ensure only one GUI/controller instance runs per user session."""
+    activate_requested = Signal()
+
+    def __init__(self, key: str = "thermalright-lcd-control", parent=None):
+        super().__init__(parent)
+        self._key = key
+        self._server: QLocalServer | None = None
+
+    def try_lock(self, raise_existing: bool = True) -> bool:
+        probe = QLocalSocket()
+        probe.connectToServer(self._key)
+        if probe.waitForConnected(200):
+            if raise_existing:
+                probe.write(b"SHOW\n")
+                probe.waitForBytesWritten(200)
+            probe.disconnectFromServer()
+            return False
+
+        QLocalServer.removeServer(self._key)
+        self._server = QLocalServer(self)
+        self._server.newConnection.connect(self._on_connection)
+        return self._server.listen(self._key)
+
+    def _on_connection(self) -> None:
+        if not self._server:
+            return
+        while self._server.hasPendingConnections():
+            conn = self._server.nextPendingConnection()
+            if conn:
+                if conn.waitForReadyRead(100):
+                    data = bytes(conn.readAll())
+                    if b"SHOW" in data:
+                        self.activate_requested.emit()
+                conn.disconnectFromServer()
+
+
 @dataclass
 class GuiRuntime:
     app: QApplication
@@ -49,6 +87,7 @@ class GuiRuntime:
     bus: Any
     controller: Any
     logger: Any
+    instance_guard: SingleInstanceGuard | None = None
 
 
 def create_runtime(config_file: str | None) -> GuiRuntime:
@@ -76,6 +115,11 @@ def create_runtime(config_file: str | None) -> GuiRuntime:
     app.setDesktopFileName("thermalright-lcd-control")
     app.setApplicationDisplayName("Thermalright LCD Control")
     app.setQuitOnLastWindowClosed(False)  # closing the window hides to tray
+
+    guard = SingleInstanceGuard()
+    if not guard.try_lock(raise_existing="--minimized" not in sys.argv):
+        logger.info("Another instance is already running; exiting.")
+        sys.exit(0)
 
     if config_file is None:
         config_file = "gui_config.yaml"
@@ -121,11 +165,18 @@ def create_runtime(config_file: str | None) -> GuiRuntime:
 
     return GuiRuntime(app=app, config_file=config_file, config=cfg,
                       devices=devices, bus=bus, controller=controller,
-                      logger=logger)
+                      logger=logger, instance_guard=guard)
 
 
 def run_window(runtime: GuiRuntime, window, minimized: bool) -> None:
     """Affiche la fenêtre, démarre le controller et entre dans la boucle Qt."""
+    if runtime.instance_guard is not None:
+        def _raise_window() -> None:
+            window.showMaximized()
+            window.raise_()
+            window.activateWindow()
+        runtime.instance_guard.activate_requested.connect(_raise_window)
+
     if minimized:
         # Autostart at login: stay silently in the system tray.
         runtime.logger.info("Starting minimized to the system tray")
