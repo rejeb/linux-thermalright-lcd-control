@@ -342,6 +342,41 @@ class PreviewView(QGraphicsView):
         super().mouseReleaseEvent(e)
 
     # ── clavier ───────────────────────────────────────────────────────────
+    def nudge_selected(self, dx_px: float, dy_px: float) -> list[int]:
+        """Move selected widgets (and rigid partners) by (dx_px, dy_px) device pixels."""
+        if not self.selected:
+            return []
+        move_ids = model.effective_move_set(self.widgets, self.selected)
+        rect = self.scene().sceneRect()
+        group = None
+        for mid in move_ids:
+            item = self.items_by_id.get(mid)
+            if item is not None:
+                r = item.text_scene_rect()
+                group = r if group is None else group.united(r)
+        if group is not None:
+            dx_px = max(rect.left() - group.left(), min(rect.right() - group.right(), dx_px))
+            dy_px = max(rect.top() - group.top(), min(rect.bottom() - group.bottom(), dy_px))
+        if abs(dx_px) < 1e-6 and abs(dy_px) < 1e-6:
+            return []
+        dfx = dx_px / (rect.width() or 1)
+        dfy = dy_px / (rect.height() or 1)
+        moved: list[int] = []
+        for mid in sorted(move_ids):
+            w = next((x for x in self.widgets if x.get("id") == mid), None)
+            if w is None:
+                continue
+            w["fx"] = w.get("fx", 0.5) + dfx
+            w["fy"] = w.get("fy", 0.5) + dfy
+            item = self.items_by_id.get(mid)
+            if item is not None:
+                item.reposition()
+            moved.append(mid)
+        if moved:
+            self.viewport().update()
+            self.widgets_moved.emit(moved)
+        return moved
+
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
             self.escape_pressed.emit()
@@ -349,6 +384,18 @@ class PreviewView(QGraphicsView):
             return
         if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected:
             self.delete_pressed.emit()
+            e.accept()
+            return
+        arrow_deltas = {
+            Qt.Key_Left: (-1.0, 0.0),
+            Qt.Key_Right: (1.0, 0.0),
+            Qt.Key_Up: (0.0, -1.0),
+            Qt.Key_Down: (0.0, 1.0),
+        }
+        if e.key() in arrow_deltas and self.selected:
+            step = 10.0 if (e.modifiers() & Qt.ShiftModifier) else 1.0
+            dx, dy = arrow_deltas[e.key()]
+            self.nudge_selected(dx * step, dy * step)
             e.accept()
             return
         super().keyPressEvent(e)
