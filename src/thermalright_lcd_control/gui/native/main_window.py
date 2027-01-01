@@ -150,6 +150,9 @@ class NativeMainWindow(TrayWindowMixin, FramelessWindow):
         # ── câblage backend ─────────────────────────────────────────────────
         self.backend.error_occurred.connect(self._show_error)
         self.backend.device_changed.connect(self.reload_for_device)
+        self._device_lost_dialog = None
+        self.backend.device_lost.connect(self._on_device_lost)
+        self.backend.device_reconnected.connect(self._dismiss_device_lost_dialog)
         # Coalesce worker progress bursts into a single visible-grid refresh.
         self._thumb_refresh_timer = QTimer(self)
         self._thumb_refresh_timer.setSingleShot(True)
@@ -184,8 +187,8 @@ class NativeMainWindow(TrayWindowMixin, FramelessWindow):
         self.reload_for_device()
         self._update_responsive_layout()
         # aucun device configuré → ouvrir directement le formulaire d'ajout
-        if not devices:
-            QTimer.singleShot(0, self.open_add_device)
+        if not devices and not self._has_configured_devices():
+            QTimer.singleShot(0, lambda: self.open_add_device(auto_startup=True))
         # Warm the thumbnail cache in the background so first paint isn't delayed.
         QTimer.singleShot(0, self.start_thumbnail_warm)
         # Best-effort startup check for a newer release (opt-out via config).
@@ -478,10 +481,21 @@ class NativeMainWindow(TrayWindowMixin, FramelessWindow):
         self.tabs.load_themes()
 
     # ── devices ───────────────────────────────────────────────────────────
-    def open_add_device(self) -> None:
+    def _has_configured_devices(self) -> bool:
+        from thermalright_lcd_control.device_controller.display import device_registry
+        cfg_dir = self.backend.config.get("paths", {}).get("service_config", "")
+        return bool(cfg_dir and device_registry.list_devices(cfg_dir))
+
+    def open_add_device(self, auto_startup: bool = False) -> None:
         dialog = DeviceDialog(self.backend, parent=self)
-        if dialog.exec():
-            self.titlebar.reload_devices()
+        if auto_startup:
+            self._device_lost_dialog = dialog
+        try:
+            if dialog.exec():
+                self.titlebar.reload_devices()
+        finally:
+            if auto_startup and self._device_lost_dialog is dialog:
+                self._device_lost_dialog = None
 
     def open_edit_device(self) -> None:
         device_id = self.titlebar.current_device_id()
@@ -527,6 +541,30 @@ class NativeMainWindow(TrayWindowMixin, FramelessWindow):
         w = self.editor.find(wid)
         if w is not None:
             self.inspector.sync_size_value(w)
+
+    def _dismiss_device_lost_dialog(self) -> None:
+        if self._device_lost_dialog is not None:
+            self._device_lost_dialog.reject()
+
+    def _on_device_lost(self, device_id: str) -> None:
+        if self._device_lost_dialog is not None:
+            return
+        # Use owner=None so the prompt surfaces even when the main window is hidden in the tray.
+        dialog = ConfirmDialog(
+            None, "Display disconnected",
+            f'Display "{device_id}" is no longer connected.\n'
+            "Keep waiting for it to reconnect, or exit?",
+            confirm_label="Exit", cancel_label="Wait",
+            ui_theme=self.backend.get_ui_theme(),
+            icon_path=self.backend.config.get("paths", {}).get("icon_path", ""))
+        self._device_lost_dialog = dialog
+        try:
+            if dialog.exec():
+                app = QApplication.instance()
+                if app is not None:
+                    app.quit()
+        finally:
+            self._device_lost_dialog = None
 
     def _show_error(self, message: str) -> None:
         self.logger.error(f"UI error: {message}")

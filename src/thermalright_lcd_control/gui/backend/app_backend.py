@@ -200,6 +200,8 @@ class AppBackend(DeviceConfigMixin, WindowChromeMixin, BackgroundMixin,
     thumbnails_updated = Signal()    # worker cached new thumbnails → refresh grids
     devices_refreshed = Signal()    # après ajout d'un device → repeuple le combobox
     unsaved_changes_changed = Signal(bool)  # True = édits non sauvés (hint "Save config")
+    device_lost = Signal(str)       # device_id absent au-delà du délai de grâce
+    device_reconnected = Signal()   # au moins un device est de nouveau présent
 
     def __init__(self, config: dict, devices: list[dict[str, Any]] | None,
                  event_bus=None, controller=None, config_path: str | None = None):
@@ -302,6 +304,7 @@ class AppBackend(DeviceConfigMixin, WindowChromeMixin, BackgroundMixin,
 
         if self.event_bus is not None:
             self.event_bus.subscribe(Topic.DEVICES_CHANGED, self._on_devices_changed)
+            self.event_bus.subscribe(Topic.DEVICE_LOST, self._on_device_lost)
 
     # ── thumbnail warm ────────────────────────────────────────────────────
     def warm_thumbnails(self) -> None:
@@ -600,10 +603,14 @@ class AppBackend(DeviceConfigMixin, WindowChromeMixin, BackgroundMixin,
             if callable(setter):
                 setter(active)
 
+    def _on_device_lost(self, device_id: str) -> None:
+        self.device_lost.emit(str(device_id))
+
     # ── lifecycle ─────────────────────────────────────────────────────────
     def cleanup(self) -> None:
         if self.event_bus is not None:
             self.event_bus.unsubscribe(Topic.DEVICES_CHANGED, self._on_devices_changed)
+            self.event_bus.unsubscribe(Topic.DEVICE_LOST, self._on_device_lost)
         self._timer.stop()
         if self.preview_manager:
             self.preview_manager.cleanup()

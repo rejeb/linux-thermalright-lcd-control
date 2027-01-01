@@ -242,6 +242,8 @@ class DeviceConfigMixin:
         (PySide auto-queues signal delivery to slots living on the main
         thread)."""
         self.devices = list(devices)
+        if self.devices and hasattr(self, 'device_reconnected'):
+            self.device_reconnected.emit()
         if self.device:
             active_key = self._device_key(self.device)
             if any(self._device_key(d) == active_key for d in self.devices):
