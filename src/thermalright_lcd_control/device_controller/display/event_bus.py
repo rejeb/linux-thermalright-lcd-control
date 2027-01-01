@@ -11,6 +11,7 @@ class Topic:
     METRICS = "metrics"
     CONFIG_RELOAD = "config.reload"
     DEVICES_CHANGED = "devices.changed"
+    DEVICE_LOST = "device.lost"
 
 
 class EventBus:

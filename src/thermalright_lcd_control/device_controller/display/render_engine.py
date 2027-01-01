@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from thermalright_lcd_control.common.logging_config import LoggerConfig
@@ -39,7 +38,7 @@ from thermalright_lcd_control.device_controller.display.generator import Display
 # pyvips releases the GIL so threads run truly in parallel.
 # 4 workers is a safe default: diminishing returns beyond ~CPU count,
 # and we don't want to saturate a low-core embedded/SBC system.
-_ENCODE_WORKERS = os.cpu_count() / 2 or 4
+_ENCODE_WORKERS = max(1, (os.cpu_count() or 8) // 2)
 
 
 class RenderEngine:
@@ -63,6 +62,7 @@ class RenderEngine:
         # Tracks the overlay version for which we last launched a full encode
         # pass, so we fire the background thread exactly once per metrics change.
         self._last_encoded_overlay_version: int = -1
+        self._consecutive_errors: int = 0
         # Guards concurrent encode passes: only one runs at a time.
         # Non-blocking acquire — if one is already running the new trigger is
         # dropped; the next tick will re-detect the stale version and retry.
@@ -244,6 +244,10 @@ class RenderEngine:
 
         return gen.frame_duration
 
+    @property
+    def transport_broken(self) -> bool:
+        return self._consecutive_errors >= 2
+
     def run(self) -> None:
         self.logger.info(f"RenderEngine running for {self._reload_id} "
                          f"({self.width}x{self.height}), sink={'yes' if self._sink else 'no'}")
@@ -251,7 +255,9 @@ class RenderEngine:
         while not self._stop_event.is_set():
             try:
                 delay = self._tick()
+                self._consecutive_errors = 0
             except Exception as e:
+                self._consecutive_errors += 1
                 self.logger.error(f"Render error: {e}", exc_info=True)
                 delay = 1.0
             self._stop_event.wait(delay)

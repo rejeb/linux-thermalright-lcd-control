@@ -31,8 +31,8 @@ class ConfirmDialog(QDialog):
     """``exec()`` retourne ``QDialog.Accepted`` si l'action est confirmée."""
 
     def __init__(self, owner, title: str, message: str, *,
-                 confirm_label: str = "Delete", ui_theme: str = "dark",
-                 destructive: bool = True, icon_path: str = ""):
+                 confirm_label: str = "Delete", cancel_label: str = "Cancel",
+                 ui_theme: str = "dark", destructive: bool = True, icon_path: str = ""):
         # Même choix que DeviceDialog : pas de transient parent (GNOME
         # attacherait le dialogue à la fenêtre principale) + modalité
         # application, et remise au premier plan si la fenêtre principale
@@ -100,7 +100,7 @@ class ConfirmDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(cancel_label)
         cancel.clicked.connect(self.reject)
         btn_row.addWidget(cancel)
         confirm = QPushButton(confirm_label)

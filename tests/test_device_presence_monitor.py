@@ -106,3 +106,144 @@ class TestStartStopLifecycle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_presence_monitor_reconnects_broken_or_resumed_engine(monkeypatch, tmp_path):
+    from thermalright_lcd_control.device_controller.display import device_registry
+    from thermalright_lcd_control.device_controller.display.device_presence_monitor import (
+        DevicePresenceMonitor,
+    )
+
+    monkeypatch.setattr(device_registry, "present_device_ids", lambda _d: {"5302_0416_2_23"})
+    monkeypatch.setattr(device_registry, "list_devices", lambda _d: [{"id": "5302_0416_2_23"}])
+
+    class _FakeEngine:
+        def __init__(self):
+            self._reload_id = "5302_0416_2_23"
+            self.transport_broken = False
+
+    class _FakeController:
+        def __init__(self):
+            self._engines = [_FakeEngine()]
+            self.rebuilt: list[tuple[str, str]] = []
+
+        def remove_device_engine(self, _dev_id: str) -> None:
+            pass
+
+        def add_device_engine(self, _dev_id: str) -> None:
+            pass
+
+        def update_device_engine(self, old_id: str, new_id: str) -> None:
+            self.rebuilt.append((old_id, new_id))
+
+    ctrl = _FakeController()
+    mon = DevicePresenceMonitor(str(tmp_path), ctrl)
+    mon._present = {"5302_0416_2_23"}
+
+    # Healthy engine + no wake -> no rebuild
+    mon.poll_once(woke=False)
+    assert ctrl.rebuilt == []
+
+    # Transport error -> rebuilds engine in-place
+    ctrl._engines[0].transport_broken = True
+    mon.poll_once(woke=False)
+    assert ctrl.rebuilt == [("5302_0416_2_23", "5302_0416_2_23")]
+
+    # Wake from sleep/hibernation -> rebuilds engine even if no I/O error fired yet
+    ctrl._engines[0].transport_broken = False
+    mon.poll_once(woke=True)
+    assert len(ctrl.rebuilt) == 2
+
+def test_presence_monitor_prompts_after_disconnect_grace(monkeypatch, tmp_path):
+    from thermalright_lcd_control.device_controller.display import device_registry
+    from thermalright_lcd_control.device_controller.display.device_presence_monitor import (
+        DevicePresenceMonitor,
+    )
+    from thermalright_lcd_control.device_controller.display.event_bus import EventBus, Topic
+
+    present_set = {"5302_0416_2_23"}
+    monkeypatch.setattr(device_registry, "present_device_ids", lambda _d: set(present_set))
+    monkeypatch.setattr(
+        device_registry,
+        "list_devices",
+        lambda _d: [{"id": d} for d in present_set],
+    )
+
+    t_now = [100.0]
+    monkeypatch.setattr("time.monotonic", lambda: t_now[0])
+
+    bus = EventBus()
+    lost_events: list[str] = []
+    bus.subscribe(Topic.DEVICE_LOST, lost_events.append)
+
+    class _NoopController:
+        def remove_device_engine(self, _d: str) -> None:
+            pass
+
+        def add_device_engine(self, _d: str) -> None:
+            pass
+
+    mon = DevicePresenceMonitor(str(tmp_path), _NoopController(), event_bus=bus, disconnect_grace_s=20.0)
+    mon._present = {"5302_0416_2_23"}
+
+    # Unplug at t=100s -> within 20s grace period (e.g. moving USB ports), no prompt yet
+    present_set.clear()
+    mon.poll_once()
+    assert lost_events == []
+
+    t_now[0] = 115.0
+    mon.poll_once()
+    assert lost_events == []
+
+    # At t=120s (20s elapsed) -> emits Topic.DEVICE_LOST once
+    t_now[0] = 120.0
+    mon.poll_once()
+    assert lost_events == ["5302_0416_2_23"]
+
+    # Subsequent polls while still unplugged do not spam prompts
+    t_now[0] = 130.0
+    mon.poll_once()
+    assert len(lost_events) == 1
+
+    # Replugging clears state so a future unplug will prompt again after 20s
+    present_set.add("5302_0416_2_23")
+    mon.poll_once()
+    assert mon._lost_since == {}
+    assert mon._prompted == set()
+
+def test_presence_monitor_seeds_configured_absent_device_at_start(monkeypatch, tmp_path):
+    from thermalright_lcd_control.device_controller.display import device_registry
+    from thermalright_lcd_control.device_controller.display.device_presence_monitor import (
+        DevicePresenceMonitor,
+    )
+    from thermalright_lcd_control.device_controller.display.event_bus import EventBus, Topic
+
+    monkeypatch.setattr(device_registry, "present_device_ids", lambda _d: set())
+    monkeypatch.setattr(
+        device_registry,
+        "list_devices",
+        lambda _d: [{"id": "5302_0416_2_23"}],
+    )
+
+    t_now = [200.0]
+    monkeypatch.setattr("time.monotonic", lambda: t_now[0])
+
+    bus = EventBus()
+    lost_events: list[str] = []
+    bus.subscribe(Topic.DEVICE_LOST, lost_events.append)
+
+    class _NoopController:
+        def remove_device_engine(self, _d: str) -> None:
+            pass
+
+        def add_device_engine(self, _d: str) -> None:
+            pass
+
+    mon = DevicePresenceMonitor(str(tmp_path), _NoopController(), event_bus=bus, disconnect_grace_s=20.0)
+    mon.start()
+    mon.stop()
+
+    assert "5302_0416_2_23" in mon._lost_since
+    t_now[0] = 220.0
+    mon.poll_once()
+    assert lost_events == ["5302_0416_2_23"]
